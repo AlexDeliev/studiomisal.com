@@ -4,6 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import SP from './spiral.json';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
 
 // The inline page script publishes what the screen is showing: {kind, p, color}
 const state = (window.MS = window.MS || { kind: 'intro', p: 0, color: '#EF3038' });
@@ -19,32 +20,10 @@ function start() {
   host.appendChild(renderer.domElement);
   document.body.classList.add('gl');
 
-  // ---- the letters of the wordmark: they come up quietly, and when you leave they let go and drift apart, weightless
-  const wordEl = document.querySelector('.word'), wsvg = wordEl && wordEl.querySelector('svg'), LT = [];
-  if (wsvg) {
-    wsvg.style.overflow = 'visible';
-    const vb = wsvg.viewBox.baseVal, ex = vb.x + vb.width / 2, ey = vb.y + vb.height / 2;
-    [...wsvg.children].filter((n) => n.tagName.toLowerCase() !== 'defs').forEach((n, i) => {
-      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); wsvg.insertBefore(g, n); g.appendChild(n);
-      let b = { x: ex, y: ey, width: 0, height: 0 }; try { b = g.getBBox(); } catch (e) {}
-      const r = (k) => { const v = Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
-      const cx = b.x + b.width / 2, cy = b.y + b.height / 2, big = i < 4;
-      LT.push({ g, cx, cy, th: Math.atan2(cy - ey, cx - ex) + (r(1) - .5) * 1.5, d: (big ? 120 : 80) + r(2) * (big ? 150 : 120), rot: (r(3) - .5) * (big ? 150 : 260), sc: .6 + r(4) * 1.2, ph: r(5) * 6.283, dl: r(6) * .3 });
-    });
-  }
+  const wordEl = document.querySelector('.word'), wsvg = wordEl && wordEl.querySelector('svg');
   const cl01 = (v) => Math.min(1, Math.max(0, v)), sm = (v) => { v = cl01(v); return v * v * (3 - 2 * v); };
-  function letters(a, x, t) {
-    if (!wordEl) return;
-    const wi = sm(a);
-    wordEl.style.opacity = wi.toFixed(3); wsvg.style.transform = `translateY(${((1 - wi) * 8).toFixed(2)}px)`;
-    for (const l of LT) {
-      const xi = cl01(x * 1.3 - l.dl), k = 1 - Math.pow(1 - xi, 2.2);       // a soft push, then it just keeps drifting
-      const tx = Math.cos(l.th) * l.d * k + Math.sin(t * .6 + l.ph) * 2 * k, ty = Math.sin(l.th) * l.d * k - 14 * k + Math.cos(t * .5 + l.ph) * 2 * k;
-      const r = l.rot * k, s = 1 + (l.sc - 1) * k, op = 1 - sm((xi - .35) / .65), bl = k * Math.abs(l.sc - 1) * 7;
-      l.g.setAttribute('transform', `translate(${(l.cx + tx).toFixed(2)} ${(l.cy + ty).toFixed(2)}) rotate(${r.toFixed(2)}) scale(${s.toFixed(3)}) translate(${(-l.cx).toFixed(2)} ${(-l.cy).toFixed(2)})`);
-      l.g.style.opacity = op.toFixed(3); l.g.style.filter = bl > .08 ? `blur(${bl.toFixed(2)}px)` : '';
-    }
-  }
+  // until (or unless) the letters exist as objects, the flat wordmark simply comes up and goes
+  let letters = (a, x) => { if (wordEl) wordEl.style.opacity = (sm(a * 1.4 - .4) * (1 - sm(x / .2))).toFixed(3); };
 
   const NIGHT = new THREE.Color('#070405');
   const scene = new THREE.Scene();
@@ -168,6 +147,81 @@ function start() {
     return Math.min(f(a), f(z));
   }
 
+  // ---- the wordmark as real objects. Each letter is a thin solid, adrift in the dark with its light off:
+  //      a silhouette that only the passing comet picks out. They come in slowly, dock, and the sign's current lights their faces.
+  //      On the way out the current is cut and they are let go — constant drift, constant tumble, some past the lens, some into the deep.
+  if (wsvg) try {
+    const vb = wsvg.viewBox.baseVal, ex = vb.x + vb.width / 2, ey = vb.y + vb.height / 2, K = 12.786 * .2 / 380;
+    const data = new SVGLoader().parse(new XMLSerializer().serializeToString(wsvg).replace(/currentColor/g, '#ffffff'));
+    const LT = [], PEACH = new THREE.Color('#FFDCAA');
+    const lv = `varying vec3 vN; varying vec3 vW; varying float vCap; varying vec2 vUv;
+      void main(){ vUv=uv; vCap=abs(normal.z); vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
+    const lcommon = `uniform vec3 uPeach,uColor,uL1,uCam; uniform float uLit,uOp,uK1,uK2; varying vec3 vN; varying vec3 vW; varying float vCap;
+      vec3 shade(vec3 n,float cap){ vec3 v=normalize(uCam-vW); if(!(dot(n,n)>.5)) n=v; if(dot(n,v)<0.) n=-n;
+        vec3 l1=uL1-vW; float d1=max(length(l1),1e-3); l1/=d1; float a1=uK1/(1.+d1*d1*1.6);
+        vec3 l2=normalize(vec3(0.,0.,.25)-vW+vec3(0.,0.,.6));
+        float df=max(dot(n,l1),0.)*a1*2.2+max(dot(n,l2),0.)*uK2*.22;
+        float sp=pow(max(dot(reflect(-l1,n),v),0.),28.)*a1*2.4;
+        float rim=pow(clamp(1.-dot(n,v),0.,1.),2.5)*(uK2*.35+a1*.8);
+        vec3 c=vec3(.012,.007,.008)+uColor*(df+rim)+vec3(1.,.9,.85)*sp;
+        return c+uPeach*uLit*mix(.2,.58,cap); }`;
+    data.paths.forEach((path, i) => {
+      const shapes = SVGLoader.createShapes(path); if (!shapes.length) return;
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      shapes.forEach((s) => s.getPoints(10).forEach((p) => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }));
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0, h = y1 - y0, big = h * K > .2, dU = h * (big ? .1 : .16);
+      const geo = new THREE.ExtrudeGeometry(shapes, { depth: dU, bevelEnabled: true, bevelThickness: dU * .16, bevelSize: Math.min(.28, dU * .05), bevelOffset: -Math.min(.28, dU * .05), bevelSegments: 2, curveSegments: 14 });
+      geo.translate(-cx, -cy, -dU / 2); geo.scale(K, -K, K);
+      const uni = { uPeach: { value: PEACH }, uColor: U.uColor, uL1: { value: hw }, uCam: { value: camera.position }, uLit: { value: 0 }, uOp: { value: 0 }, uK1: { value: 0 }, uK2: { value: 0 } };
+      const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: uni, side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false,
+        vertexShader: lv, fragmentShader: lcommon + `void main(){ gl_FragColor=vec4(shade(normalize(vN),vCap),uOp); }` }));
+      // the same letter out of focus: a soft card that tumbles with it and takes over as it leaves the focal plane
+      const CS = 160, span = Math.max(w, h) * 2.1, sc = CS / span, cv = document.createElement('canvas'); cv.width = cv.height = CS;
+      const g = cv.getContext('2d'); g.shadowColor = '#fff'; g.shadowBlur = CS * .085; g.shadowOffsetX = 4000; g.fillStyle = '#fff';
+      g.translate(CS / 2 - 4000, CS / 2); g.scale(sc, sc); g.translate(-cx, -cy); g.beginPath();
+      shapes.forEach((s) => [s, ...s.holes].forEach((c) => { const pts = c.getPoints(14); pts.forEach((p, n) => (n ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); }));
+      g.fill('evenodd');
+      const uni2 = Object.assign({}, uni, { uOp: { value: 0 }, uMap: { value: new THREE.CanvasTexture(cv) } });
+      const card = new THREE.Mesh(new THREE.PlaneGeometry(span * K, span * K), new THREE.ShaderMaterial({ uniforms: uni2, side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false,
+        vertexShader: lv, fragmentShader: lcommon + `uniform sampler2D uMap; varying vec2 vUv; void main(){ float a=texture2D(uMap,vUv).a; gl_FragColor=vec4(shade(normalize(vN),1.),a*uOp); }` }));
+      const grp = new THREE.Group(); grp.add(mesh); grp.add(card); grp.renderOrder = 7; mesh.renderOrder = 7; card.renderOrder = 7; scene.add(grp);
+      const r = (k) => { const v = Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+      const home = new THREE.Vector3((cx - ex) * K, -(cy - ey) * K, 0), side = home.x < 0 ? -1 : 1, fore = r(7) > .72;
+      LT.push({ grp, uni, uni2, card, home, dl: big ? i * .11 : .5 + (i - 4) * .05, xd: r(8) * .28,
+        from: new THREE.Vector3(side * (1.5 + r(1) * 2.3), (r(2) - .5) * 2.6, fore ? .5 + r(3) * .7 : -.5 - r(3) * 2.6),
+        ax: new THREE.Vector3(r(4) - .5, r(5) - .5, (r(6) - .5) * .6).normalize(), ang: (2.2 + r(9) * 3.4) * (r(10) > .5 ? 1 : -1),
+        vel: new THREE.Vector3((home.x * 1.4 + (r(11) - .5) * 1.6), (r(12) - .45) * 1.9, (r(13) > .45 ? 1 : -1) * (.7 + r(14) * 1.9)).multiplyScalar(big ? 1 : 1.25),
+        ax2: new THREE.Vector3(r(15) - .5, r(16) - .5, r(17) - .5).normalize(), spin: (1.4 + r(18) * 3.2) * (r(19) > .5 ? 1 : -1), ph: r(20) * 6.283 });
+    });
+    if (LT.length) {
+      wordEl.style.visibility = 'hidden';
+      const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), pos = new THREE.Vector3();
+      const smoother = (u) => u * u * u * (u * (6 * u - 15) + 10), C = .16;
+      letters = (a, x, t, k1, k2) => {
+        const fz = Math.max(2.4, camera.position.z);                                   // the lens holds focus on the sign's plane
+        for (const l of LT) {
+          const u = cl01(a * 1.5 - l.dl * .5), k = 1 - smoother(u), s = (a * 1.5 - l.dl * .5 - 1) / .12;
+          const xi = cl01((x - l.xd) / (1 - l.xd)), d = xi < C ? xi * xi / (2 * C) : xi - C / 2, still1 = (1 - k) * (xi > 0 ? 0 : 1);
+          pos.copy(l.home).addScaledVector(l.from, k).addScaledVector(l.vel, d);
+          pos.x += Math.sin(t * .31 + l.ph) * (.12 * k + .0035 * still1); pos.y += Math.cos(t * .27 + l.ph * 1.7) * (.1 * k + .0045 * still1);
+          l.grp.position.copy(pos);
+          q1.setFromAxisAngle(l.ax, l.ang * Math.pow(k, 1.25) + t * .22 * k * Math.sign(l.ang));
+          q2.setFromAxisAngle(l.ax2, l.spin * d + Math.sin(t * .5 + l.ph) * .02 * still1);
+          l.grp.quaternion.copy(q1).multiply(q2);
+          // the current catches after docking, with the stutter of a tube; it is cut the moment they are let go
+          let lit = s <= 0 ? 0 : s < .1 ? .75 : s < .17 ? .12 : s < .3 ? .95 : s < .36 ? .4 : 1;
+          lit *= x <= 0 ? 1 : x < .018 ? .3 : x < .04 ? .9 : x < .055 ? .2 : 1 - sm((x - .055) / .2);   // one cut for all of them
+          const dv = camera.position.z - pos.z, df = dv < .08 ? 1 : cl01((Math.abs(dv - fz) / fz - .1) / .5);
+          const op = (dv < .08 ? 0 : 1) * cl01(a * 6) * (1 - sm((xi - .72) / .28)) * cl01((dv - .08) / .35);
+          l.uni.uLit.value = lit; l.uni.uK1.value = k1; l.uni.uK2.value = k2;
+          l.uni.uOp.value = op * (1 - sm((df - .3) / .55)); l.uni2.uOp.value = op * sm(df / .75) * .9; l.card.scale.setScalar(1 + df * .45);
+          l.grp.visible = op > .003 && state.kind === 'intro';
+        }
+      };
+      scene.userData.hideWord = () => { for (const l of LT) l.grp.visible = false; };
+    }
+  } catch (e) { console.warn('wordmark', e); }
+
   // ---- dust in the well, so falling has speed
   const DN = 900, dpos = new Float32Array(DN * 3);
   for (let i = 0; i < DN; i++) { const a = Math.random() * 6.283, r = 0.15 + Math.random() * 2.2; dpos[i * 3] = Math.cos(a) * r; dpos[i * 3 + 1] = Math.sin(a) * r; dpos[i * 3 + 2] = 2 - Math.random() * 14; }
@@ -257,7 +311,7 @@ void main(){
   smoke.frustumCulled = false; smoke.visible = false; scene.add(smoke);
 
   // ---- post
-  const composer = new EffectComposer(renderer);
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .7, .35, .12);
   composer.addPass(bloom); composer.addPass(new OutputPass());
@@ -290,6 +344,7 @@ void main(){
     { const tvv = clamp(state.v || 0); vsm += (tvv - vsm) * (tvv > vsm ? .3 : .05); } const vel = vsm;
     const isSmoke = k === 'smoke';
     spiral.visible = dust.visible = !isSmoke; smoke.visible = isSmoke;
+    if (k !== 'intro' && scene.userData.hideWord) scene.userData.hideWord();
     camera.rotation.set(0, 0, 0);
 
     const len = state.len || 110;
@@ -311,8 +366,8 @@ void main(){
       camera.position.set(m.x * .06 * (1 - p), -m.y * .06 * (1 - p), D * zm - f * (D * zm + depth * .9));
       U.uIris.value = (state.iris || 0) * 2 * Math.tan(THREE.MathUtils.degToRad(20)) * (camera.position.z - WELL(0, depth));
       spiral.rotation.z = ease(p) * 2.6 + (state.rot || 0); camera.rotation.z = p * .9;
-      letters(state.wa != null ? state.wa : still ? 1 : clamp((tt - 2.35) / 1.2), state.wx != null ? state.wx : clamp(p / .3), t);
       light(F, depth, col, 1);
+      letters(state.wa != null ? state.wa : still ? 1 : clamp((tt - .9) / 2.9), state.wx != null ? state.wx : clamp(p / .5), t, headMat.opacity, U.uGain.value * clamp(F));
       dustMat.opacity = clamp(p * 3) * .6 + (tt < 2.3 ? clamp(tt) * .25 : .25 * (1 - p)); bloom.strength = .5 + p * .25 + vel * .4 + (tt < 2.3 ? .15 : 0) + gone * p * .3 + flash * .5;
     } else if (k === 'card' || k === 'soft') {
       const a = p * len, z = state.last ? 999 : (1 - p) * len, sc = Math.min(1, len / 110);
