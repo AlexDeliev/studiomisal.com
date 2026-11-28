@@ -164,8 +164,9 @@ function start() {
         float sp=pow(max(dot(reflect(-l1,n),v),0.),28.)*a1*2.4;
         float rim=pow(clamp(1.-dot(n,v),0.,1.),2.5)*(uK2*.35+a1*.8);
         float fr=pow(clamp(1.-dot(n,v),0.,1.),2.2);
-        vec3 c=vec3(.014,.007,.03)+uColor*(df+rim)+vec3(1.,.9,.85)*sp*(1.+(1.-uFace)*1.5)+vec3(.2,.09,.55)*fr*.32*(1.-uLit*.7);   // blue velvet in the shadows
-        return c+uPeach*uLit*(mix(.18,.47,cap)*uFace+(1.-uFace)*(1.-cap)*.95); }`;
+        vec3 alb=mix(vec3(.045,.02,.085),vec3(.105,.048,.215),cap)*(.55+.45*max(dot(n,v),0.));              // blue velvet body: the face is a surface, lit or not
+        vec3 c=alb*(1.-uLit*.8)+uColor*(df*mix(.6,1.,cap)+rim*(1.-cap*.6))+vec3(1.,.9,.85)*sp*(1.+(1.-uFace)*1.5)+vec3(.2,.09,.55)*fr*.2*(1.-uLit*.7);
+        return c+uPeach*uLit*(mix(.12,.52,cap)*uFace+(1.-uFace)*(1.-cap)*.95); }`;
     data.paths.forEach((path, i) => {
       const shapes = SVGLoader.createShapes(path); if (!shapes.length) return;
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -194,8 +195,8 @@ function start() {
       LT.push({ grp, uni, uni2, card, halo, home, hero: i === 2, dl: big ? i * .11 : .5 + (i - 4) * .05, xd: i === 2 ? 0 : .04 + r(8) * .26,
         from: new THREE.Vector3(side * (1.5 + r(1) * 2.3), (r(2) - .5) * 2.6, fore ? .5 + r(3) * .7 : -.5 - r(3) * 2.6),
         ax: new THREE.Vector3(r(4) - .5, r(5) - .5, (r(6) - .5) * .6).normalize(), ang: (2.2 + r(9) * 3.4) * (r(10) > .5 ? 1 : -1),
-        vel: new THREE.Vector3((home.x * 1.4 + (r(11) - .5) * 1.6), (r(12) - .45) * 1.9, (r(13) > .45 ? 1 : -1) * (.7 + r(14) * 1.9)).multiplyScalar(big ? 1 : 1.25),
-        ax2: new THREE.Vector3(r(15) - .5, r(16) - .5, r(17) - .5).normalize(), spin: (1.4 + r(18) * 3.2) * (r(19) > .5 ? 1 : -1), ph: r(20) * 6.283 });
+        vel: new THREE.Vector3((home.x * 1.4 + (r(11) - .5) * 1.6), (r(12) - .45) * 1.9, (r(13) > .45 ? 1 : -1) * (.7 + r(14) * 1.9)).multiplyScalar(big ? .8 : 1),
+        ax2: new THREE.Vector3(r(15) - .5, r(16) - .5, r(17) - .5).normalize(), spin: (.7 + r(18) * 1.5) * (r(19) > .5 ? 1 : -1), ph: r(20) * 6.283 });
     });
     if (LT.length) {
       wordEl.style.visibility = 'hidden';
@@ -204,9 +205,9 @@ function start() {
       letters = (a, x, t, k1, k2) => {
         const fz = Math.max(2.4, camera.position.z);                                   // the lens holds focus on the sign's plane
         camera.updateMatrixWorld(); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
-        const halo = state.mat === 'halo', cut = x <= 0 ? 1 : x < .018 ? .3 : x < .04 ? .9 : x < .055 ? .2 : 1 - sm((x - .055) / .2); let sum = 0;
+        const halo = state.mat === 'halo', cut = x <= 0 ? 1 : x < .02 ? .3 : 1 - sm((x - .02) / .22); let sum = 0;
         for (const l of LT) {
-          const u = cl01(a * 1.5 - l.dl * .5), k = 1 - smoother(u), s = (a * 1.5 - l.dl * .5 - 1) / .12;
+          const u = cl01(a * 1.65 - l.dl * .5), k = 1 - smoother(u), s = (a - (1 + l.dl * .5) / 1.65 - .07) / .045;
           const xi = cl01((x - l.xd) / (1 - l.xd)), d = xi < C ? xi * xi / (2 * C) : xi - C / 2, still1 = (1 - k) * (xi > 0 ? 0 : 1);
           pos.copy(l.home).addScaledVector(l.from, k).addScaledVector(l.vel, d);
           pos.x += Math.sin(t * .31 + l.ph) * (.12 * k + .0035 * still1); pos.y += Math.cos(t * .27 + l.ph * 1.7) * (.1 * k + .0045 * still1);
@@ -223,11 +224,11 @@ function start() {
           const hw2 = l.hero ? sm((xi - .3) / .25) : 0; if (hw2 > 0) df = df + (.42 - df) * hw2;
           const op = (dv < .08 ? 0 : 1) * cl01(a * 6) * (1 - sm((xi - (l.hero ? .9 : .72)) / (l.hero ? .1 : .28))) * cl01((dv - .08) / .35);
           sum += lit; l.uni.uFace.value = halo ? 0 : 1; l.halo.material.opacity = op * lit * (halo ? .75 : .13) * (1 - df * .6);
-          l.uni.uLit.value = lit; l.uni.uK1.value = k1; l.uni.uK2.value = Math.max(k2, hw2 * .6);
+          l.uni.uLit.value = lit; l.uni.uK1.value = k1; l.uni.uK2.value = Math.max(k2, hw2 * .42);
           l.uni.uOp.value = op * (1 - sm((df - .3) / .55)); l.uni2.uOp.value = op * sm(df / .75) * .9; l.card.scale.setScalar(1 + df * .45);
           l.grp.visible = op > .003 && state.kind === 'intro';
         }
-        out.lit = sum / LT.length; out.cut = x <= 0 ? 1 : x < .018 ? .62 : x < .04 ? 1 : x < .055 ? .55 : 1; return out;
+        out.lit = sum / LT.length; out.cut = x > 0 && x < .02 ? .6 : 1; return out;
       };
       scene.userData.hideWord = () => { for (const l of LT) l.grp.visible = false; };
     }
@@ -370,7 +371,7 @@ void main(){
       const gone = 1 - clamp(F / 1.03);
       bloom.radius = .35;
       U.uGain.value = on * (.6 + Math.sin(t * 2.1) * .035) * (1 - clamp((p - .4) / .4) * .7) * (1 + vel * .8);
-      U.uColor.value.copy(col); U.uSpark.value = state.spark != null ? state.spark : 1;
+      U.uColor.value.copy(col); U.uSpark.value = (state.spark != null ? state.spark : 1) * (1 - .5 * clamp(p * 2.5));
       const depth = ease(clamp(p / .55)) * 7;
       U.uDepth.value = depth;
       const f = p * p * (1.4 - .4 * p);
@@ -379,18 +380,18 @@ void main(){
       const ox = ((state.cx || 0) * Math.max(.5, cz) + m.x * .2) * live, oy = ((state.cy || 0) * Math.max(.5, cz) - m.y * .14) * live;
       camera.position.set(ox, oy, cz);
       U.uIris.value = (state.iris || 0) * 2 * Math.tan(THREE.MathUtils.degToRad(20)) * (camera.position.z - WELL(0, depth));
-      spiral.rotation.z = ease(p) * 2.6 + (state.rot || 0); camera.rotation.z = p * .9;
+      spiral.rotation.z = ease(p) * 2.6 + (state.rot || 0); camera.rotation.z = p * .5;
       if (cz > .5) { camera.rotation.y = Math.atan2(ox, cz); camera.rotation.x = -Math.atan2(oy, cz); }
       light(F, depth, col, 1);
-      const wl = letters(state.wa != null ? state.wa : still ? 1 : clamp((tt - .9) / 2.9), state.wx != null ? state.wx : clamp(p / .5), t, headMat.opacity, U.uGain.value * clamp(F));
+      const wl = letters(state.wa != null ? state.wa : still ? 1 : clamp((tt - .9) / 3.2), state.wx != null ? state.wx : clamp(p / .5), t, headMat.opacity, U.uGain.value * clamp(F));
       if (wl) { U.uGain.value *= wl.cut; hazeMat.opacity = hazeMat.opacity * wl.cut + wl.lit * .05; }
-      dustMat.opacity = clamp(p * 3) * .6 + (tt < 2.3 ? clamp(tt) * .25 : .25 * (1 - p)); bloom.strength = .38 + p * .22 + vel * .4 + (tt < 2.3 ? .12 : 0) + gone * p * .25 + flash * .45;
+      dustMat.opacity = clamp(p * 3) * .28 + (tt < 2.3 ? clamp(tt) * .16 : .16 * (1 - p)); bloom.strength = .38 + p * .22 + vel * .4 + (tt < 2.3 ? .12 : 0) + gone * p * .25 + flash * .45;
     } else if (k === 'card' || k === 'soft') {
       const a = p * len, z = state.last ? 999 : (1 - p) * len, sc = Math.min(1, len / 110);
       const F = still ? 1.03 : runF(a, z, len), gone = 1 - clamp(F / 1.03);
       const dive = ease(clamp(1 - z / (40 * sc))) * (k === 'card' ? 1 : .45);
       const arrive = still ? 1 : ease(clamp((a - 10 * sc) / (48 * sc)));
-      U.uColor.value.copy(col); U.uSpark.value = k === 'card' ? 1 : .8;
+      U.uColor.value.copy(col); U.uSpark.value = k === 'card' ? .55 : .45;
       const lum = col.r * .2126 + col.g * .7152 + col.b * .0722, even = Math.min(1, Math.max(.45, .5 / (lum + .3)));   // pale signs are turned down so the words stay readable
       U.uGain.value = ((k === 'card' ? .34 : .13) * (1 + (1 - arrive) * .9) + dive * .22 + vel * (k === 'card' ? .75 : .4)) * even;
       const depth = (2.2 + p * 2.5) * (.25 + .75 * arrive) + dive * 4;
