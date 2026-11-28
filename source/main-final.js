@@ -175,8 +175,9 @@ function start() {
       const geo = new THREE.ExtrudeGeometry(shapes, { depth: dU, bevelEnabled: true, bevelThickness: dU * .16, bevelSize: Math.min(.28, dU * .05), bevelOffset: -Math.min(.28, dU * .05), bevelSegments: 2, curveSegments: 14 });
       geo.translate(-cx, -cy, -dU / 2); geo.scale(K, -K, K);
       const uni = { uPeach: { value: PEACH }, uColor: U.uColor, uL1: { value: hw }, uCam: { value: camera.position }, uLit: { value: 0 }, uOp: { value: 0 }, uK1: { value: 0 }, uK2: { value: 0 }, uFace: { value: 1 } };
-      const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: uni, side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false,
+      const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: uni, side: THREE.DoubleSide, transparent: true, depthTest: true, depthWrite: true,
         vertexShader: lv, fragmentShader: lcommon + `void main(){ gl_FragColor=vec4(shade(normalize(vN),vCap),uOp); }` }));
+      mesh.onBeforeRender = (rd) => rd.clearDepth();        // each letter hides its own far side (and nothing else): without this the walls draw over the face
       // the same letter out of focus: a soft card that tumbles with it and takes over as it leaves the focal plane
       const CS = 160, span = Math.max(w, h) * 2.1, sc = CS / span, cv = document.createElement('canvas'); cv.width = cv.height = CS;
       const g = cv.getContext('2d'); g.shadowColor = '#fff'; g.shadowBlur = CS * .085; g.shadowOffsetX = 4000; g.fillStyle = '#fff';
