@@ -130,7 +130,7 @@ function start() {
   function light(F, depth, col, gain) {
     U.uF.value = F; U.uEyeZ.value = WELL(0, depth);
     flash = Math.exp(-Math.pow((F + .012) / .04, 2));
-    hazeMat.color.copy(col); hazeMat.opacity = .2 * clamp(F / 1.03) * Math.min(1.4, U.uGain.value / .5) + flash * .1; haze.position.set(0, 0, WELL(0, depth) * .5 - .3);
+    hazeMat.color.copy(col); hazeMat.opacity = .12 * clamp(F / 1.03) * Math.min(1.4, U.uGain.value / .5) + flash * .1; haze.position.set(0, 0, WELL(0, depth) * .5 - .3);
     let k = 0;
     if (F > 0 && F < 1.02) { curve.getPointAt(Math.min(1, UE + F * (1 - UE)), hp); hp.z = WELL(Math.hypot(hp.x, hp.y), depth); k = Math.min(1, F * 30) * (1 - clamp((F - .97) / .05)); }
     else if (F <= 0) { hp.set(0, 0, WELL(0, depth)); k = Math.exp(F * 14); }
@@ -156,15 +156,16 @@ function start() {
     const LT = [], PEACH = new THREE.Color('#FFDCAA');
     const lv = `varying vec3 vN; varying vec3 vW; varying float vCap; varying vec2 vUv;
       void main(){ vUv=uv; vCap=abs(normal.z); vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
-    const lcommon = `uniform vec3 uPeach,uColor,uL1,uCam; uniform float uLit,uOp,uK1,uK2; varying vec3 vN; varying vec3 vW; varying float vCap;
+    const lcommon = `uniform vec3 uPeach,uColor,uL1,uCam; uniform float uLit,uOp,uK1,uK2,uFace; varying vec3 vN; varying vec3 vW; varying float vCap;
       vec3 shade(vec3 n,float cap){ vec3 v=normalize(uCam-vW); if(!(dot(n,n)>.5)) n=v; if(dot(n,v)<0.) n=-n;
         vec3 l1=uL1-vW; float d1=max(length(l1),1e-3); l1/=d1; float a1=uK1/(1.+d1*d1*1.6);
         vec3 l2=normalize(vec3(0.,0.,.25)-vW+vec3(0.,0.,.6));
         float df=max(dot(n,l1),0.)*a1*2.2+max(dot(n,l2),0.)*uK2*.22;
         float sp=pow(max(dot(reflect(-l1,n),v),0.),28.)*a1*2.4;
         float rim=pow(clamp(1.-dot(n,v),0.,1.),2.5)*(uK2*.35+a1*.8);
-        vec3 c=vec3(.012,.007,.008)+uColor*(df+rim)+vec3(1.,.9,.85)*sp;
-        return c+uPeach*uLit*mix(.2,.58,cap); }`;
+        float fr=pow(clamp(1.-dot(n,v),0.,1.),2.2);
+        vec3 c=vec3(.014,.007,.03)+uColor*(df+rim)+vec3(1.,.9,.85)*sp*(1.+(1.-uFace)*1.5)+vec3(.2,.09,.55)*fr*.32*(1.-uLit*.7);   // blue velvet in the shadows
+        return c+uPeach*uLit*(mix(.18,.47,cap)*uFace+(1.-uFace)*(1.-cap)*.95); }`;
     data.paths.forEach((path, i) => {
       const shapes = SVGLoader.createShapes(path); if (!shapes.length) return;
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -172,7 +173,7 @@ function start() {
       const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0, h = y1 - y0, big = h * K > .2, dU = h * (big ? .1 : .16);
       const geo = new THREE.ExtrudeGeometry(shapes, { depth: dU, bevelEnabled: true, bevelThickness: dU * .16, bevelSize: Math.min(.28, dU * .05), bevelOffset: -Math.min(.28, dU * .05), bevelSegments: 2, curveSegments: 14 });
       geo.translate(-cx, -cy, -dU / 2); geo.scale(K, -K, K);
-      const uni = { uPeach: { value: PEACH }, uColor: U.uColor, uL1: { value: hw }, uCam: { value: camera.position }, uLit: { value: 0 }, uOp: { value: 0 }, uK1: { value: 0 }, uK2: { value: 0 } };
+      const uni = { uPeach: { value: PEACH }, uColor: U.uColor, uL1: { value: hw }, uCam: { value: camera.position }, uLit: { value: 0 }, uOp: { value: 0 }, uK1: { value: 0 }, uK2: { value: 0 }, uFace: { value: 1 } };
       const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: uni, side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false,
         vertexShader: lv, fragmentShader: lcommon + `void main(){ gl_FragColor=vec4(shade(normalize(vN),vCap),uOp); }` }));
       // the same letter out of focus: a soft card that tumbles with it and takes over as it leaves the focal plane
@@ -181,13 +182,16 @@ function start() {
       g.translate(CS / 2 - 4000, CS / 2); g.scale(sc, sc); g.translate(-cx, -cy); g.beginPath();
       shapes.forEach((s) => [s, ...s.holes].forEach((c) => { const pts = c.getPoints(14); pts.forEach((p, n) => (n ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); }));
       g.fill('evenodd');
-      const uni2 = Object.assign({}, uni, { uOp: { value: 0 }, uMap: { value: new THREE.CanvasTexture(cv) } });
+      const ctexL = new THREE.CanvasTexture(cv), uni2 = Object.assign({}, uni, { uOp: { value: 0 }, uMap: { value: ctexL } });
+      // the light a lit letter throws behind itself
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(span * K * 1.12, span * K * 1.12), new THREE.MeshBasicMaterial({ map: ctexL, color: PEACH, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+      halo.position.z = -.006; halo.renderOrder = 6;
       const card = new THREE.Mesh(new THREE.PlaneGeometry(span * K, span * K), new THREE.ShaderMaterial({ uniforms: uni2, side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false,
         vertexShader: lv, fragmentShader: lcommon + `uniform sampler2D uMap; varying vec2 vUv; void main(){ float a=texture2D(uMap,vUv).a; gl_FragColor=vec4(shade(normalize(vN),1.),a*uOp); }` }));
-      const grp = new THREE.Group(); grp.add(mesh); grp.add(card); grp.renderOrder = 7; mesh.renderOrder = 7; card.renderOrder = 7; scene.add(grp);
+      const grp = new THREE.Group(); grp.add(halo); grp.add(mesh); grp.add(card); grp.renderOrder = 7; mesh.renderOrder = 7; card.renderOrder = 7; scene.add(grp);
       const r = (k) => { const v = Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
       const home = new THREE.Vector3((cx - ex) * K, -(cy - ey) * K, 0), side = home.x < 0 ? -1 : 1, fore = r(7) > .72;
-      LT.push({ grp, uni, uni2, card, home, dl: big ? i * .11 : .5 + (i - 4) * .05, xd: r(8) * .28,
+      LT.push({ grp, uni, uni2, card, halo, home, hero: i === 2, dl: big ? i * .11 : .5 + (i - 4) * .05, xd: i === 2 ? 0 : .04 + r(8) * .26,
         from: new THREE.Vector3(side * (1.5 + r(1) * 2.3), (r(2) - .5) * 2.6, fore ? .5 + r(3) * .7 : -.5 - r(3) * 2.6),
         ax: new THREE.Vector3(r(4) - .5, r(5) - .5, (r(6) - .5) * .6).normalize(), ang: (2.2 + r(9) * 3.4) * (r(10) > .5 ? 1 : -1),
         vel: new THREE.Vector3((home.x * 1.4 + (r(11) - .5) * 1.6), (r(12) - .45) * 1.9, (r(13) > .45 ? 1 : -1) * (.7 + r(14) * 1.9)).multiplyScalar(big ? 1 : 1.25),
@@ -195,10 +199,12 @@ function start() {
     });
     if (LT.length) {
       wordEl.style.visibility = 'hidden';
-      const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), pos = new THREE.Vector3();
+      const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), pos = new THREE.Vector3(), tmp = new THREE.Vector3(), out = { lit: 0, cut: 1 };
       const smoother = (u) => u * u * u * (u * (6 * u - 15) + 10), C = .16;
       letters = (a, x, t, k1, k2) => {
         const fz = Math.max(2.4, camera.position.z);                                   // the lens holds focus on the sign's plane
+        camera.updateMatrixWorld(); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+        const halo = state.mat === 'halo', cut = x <= 0 ? 1 : x < .018 ? .3 : x < .04 ? .9 : x < .055 ? .2 : 1 - sm((x - .055) / .2); let sum = 0;
         for (const l of LT) {
           const u = cl01(a * 1.5 - l.dl * .5), k = 1 - smoother(u), s = (a * 1.5 - l.dl * .5 - 1) / .12;
           const xi = cl01((x - l.xd) / (1 - l.xd)), d = xi < C ? xi * xi / (2 * C) : xi - C / 2, still1 = (1 - k) * (xi > 0 ? 0 : 1);
@@ -210,13 +216,18 @@ function start() {
           l.grp.quaternion.copy(q1).multiply(q2);
           // the current catches after docking, with the stutter of a tube; it is cut the moment they are let go
           let lit = s <= 0 ? 0 : s < .1 ? .75 : s < .17 ? .12 : s < .3 ? .95 : s < .36 ? .4 : 1;
-          lit *= x <= 0 ? 1 : x < .018 ? .3 : x < .04 ? .9 : x < .055 ? .2 : 1 - sm((x - .055) / .2);   // one cut for all of them
-          const dv = camera.position.z - pos.z, df = dv < .08 ? 1 : cl01((Math.abs(dv - fz) / fz - .1) / .5);
-          const op = (dv < .08 ? 0 : 1) * cl01(a * 6) * (1 - sm((xi - .72) / .28)) * cl01((dv - .08) / .35);
-          l.uni.uLit.value = lit; l.uni.uK1.value = k1; l.uni.uK2.value = k2;
+          lit *= cut;                                                                  // one cut for all of them
+          if (l.hero && xi > .3) {                                                     // the Ъ is the one that crosses the lens: a soft dark wipe before the eye opens
+            const w = cl01((xi - .4) / .6); tmp.set(1.12 - 2.3 * w, -.2 + .3 * w, -1.3); camera.localToWorld(tmp); pos.lerp(tmp, sm((xi - .28) / .3)); l.grp.position.copy(pos); }
+          const dv = -tmp.copy(pos).applyMatrix4(camera.matrixWorldInverse).z; let df = dv < .08 ? 1 : cl01((Math.abs(dv - fz) / fz - .1) / .5);
+          const hw2 = l.hero ? sm((xi - .3) / .25) : 0; if (hw2 > 0) df = df + (.42 - df) * hw2;
+          const op = (dv < .08 ? 0 : 1) * cl01(a * 6) * (1 - sm((xi - (l.hero ? .9 : .72)) / (l.hero ? .1 : .28))) * cl01((dv - .08) / .35);
+          sum += lit; l.uni.uFace.value = halo ? 0 : 1; l.halo.material.opacity = op * lit * (halo ? .75 : .13) * (1 - df * .6);
+          l.uni.uLit.value = lit; l.uni.uK1.value = k1; l.uni.uK2.value = Math.max(k2, hw2 * .6);
           l.uni.uOp.value = op * (1 - sm((df - .3) / .55)); l.uni2.uOp.value = op * sm(df / .75) * .9; l.card.scale.setScalar(1 + df * .45);
           l.grp.visible = op > .003 && state.kind === 'intro';
         }
+        out.lit = sum / LT.length; out.cut = x <= 0 ? 1 : x < .018 ? .62 : x < .04 ? 1 : x < .055 ? .55 : 1; return out;
       };
       scene.userData.hideWord = () => { for (const l of LT) l.grp.visible = false; };
     }
@@ -334,8 +345,9 @@ void main(){
   const col = new THREE.Color(), t0 = performance.now();
   let lastKind = '', vsm = 0;
 
-  function tick(now) {
-    requestAnimationFrame(tick);
+  function tick(now) { requestAnimationFrame(tick); if (!state.manual) frame(now); }
+  window.MSdraw = () => frame(performance.now());
+  function frame(now) {
     const k = state.kind;
     if (k === 'off' || document.hidden) { lastKind = k; return; }
     const t = state.t != null ? state.t : (now - t0) / 1000, p = still ? Math.min(state.p, .0) : state.p;
@@ -357,18 +369,22 @@ void main(){
       const on = tt < 2.3 ? .5 : tt < 2.38 ? .16 : tt < 2.5 ? .95 : tt < 2.56 ? .3 : tt < 2.7 ? 1.05 : 1;
       const gone = 1 - clamp(F / 1.03);
       bloom.radius = .35;
-      U.uGain.value = on * (.72 + Math.sin(t * 2.1) * .04) * (1 - clamp((p - .4) / .4) * .7) * (1 + vel * .8);
-      U.uColor.value.copy(col); U.uSpark.value = 1;
+      U.uGain.value = on * (.6 + Math.sin(t * 2.1) * .035) * (1 - clamp((p - .4) / .4) * .7) * (1 + vel * .8);
+      U.uColor.value.copy(col); U.uSpark.value = state.spark != null ? state.spark : 1;
       const depth = ease(clamp(p / .55)) * 7;
       U.uDepth.value = depth;
       const f = p * p * (1.4 - .4 * p);
       const zm = state.zoom || 1;
-      camera.position.set(m.x * .06 * (1 - p), -m.y * .06 * (1 - p), D * zm - f * (D * zm + depth * .9));
+      const cz = D * zm - f * (D * zm + depth * .9), live = (1 - clamp(p * 2.2));
+      const ox = ((state.cx || 0) * Math.max(.5, cz) + m.x * .2) * live, oy = ((state.cy || 0) * Math.max(.5, cz) - m.y * .14) * live;
+      camera.position.set(ox, oy, cz);
       U.uIris.value = (state.iris || 0) * 2 * Math.tan(THREE.MathUtils.degToRad(20)) * (camera.position.z - WELL(0, depth));
       spiral.rotation.z = ease(p) * 2.6 + (state.rot || 0); camera.rotation.z = p * .9;
+      if (cz > .5) { camera.rotation.y = Math.atan2(ox, cz); camera.rotation.x = -Math.atan2(oy, cz); }
       light(F, depth, col, 1);
-      letters(state.wa != null ? state.wa : still ? 1 : clamp((tt - .9) / 2.9), state.wx != null ? state.wx : clamp(p / .5), t, headMat.opacity, U.uGain.value * clamp(F));
-      dustMat.opacity = clamp(p * 3) * .6 + (tt < 2.3 ? clamp(tt) * .25 : .25 * (1 - p)); bloom.strength = .5 + p * .25 + vel * .4 + (tt < 2.3 ? .15 : 0) + gone * p * .3 + flash * .5;
+      const wl = letters(state.wa != null ? state.wa : still ? 1 : clamp((tt - .9) / 2.9), state.wx != null ? state.wx : clamp(p / .5), t, headMat.opacity, U.uGain.value * clamp(F));
+      if (wl) { U.uGain.value *= wl.cut; hazeMat.opacity = hazeMat.opacity * wl.cut + wl.lit * .05; }
+      dustMat.opacity = clamp(p * 3) * .6 + (tt < 2.3 ? clamp(tt) * .25 : .25 * (1 - p)); bloom.strength = .38 + p * .22 + vel * .4 + (tt < 2.3 ? .12 : 0) + gone * p * .25 + flash * .45;
     } else if (k === 'card' || k === 'soft') {
       const a = p * len, z = state.last ? 999 : (1 - p) * len, sc = Math.min(1, len / 110);
       const F = still ? 1.03 : runF(a, z, len), gone = 1 - clamp(F / 1.03);
