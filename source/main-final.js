@@ -222,11 +222,11 @@ function start() {
           if (l.hero && xi > .3) {                                                     // the Ъ is the one that crosses the lens: a soft dark wipe before the eye opens
             const w = cl01((xi - .4) / .6); tmp.set(1.12 - 2.3 * w, -.2 + .3 * w, -1.3); camera.localToWorld(tmp); pos.lerp(tmp, sm((xi - .28) / .3)); l.grp.position.copy(pos); }
           const dv = -tmp.copy(pos).applyMatrix4(camera.matrixWorldInverse).z; let df = dv < .08 ? 1 : cl01((Math.abs(dv - fz) / fz - .1) / .5);
-          const hw2 = l.hero ? sm((xi - .3) / .25) : 0; if (hw2 > 0) df = df + (.42 - df) * hw2;
+          const hw2 = l.hero ? sm((xi - .3) / .25) : 0; if (hw2 > 0) df = df + (.22 - df) * hw2;
           const op = (dv < .08 ? 0 : 1) * cl01(a * 6) * (1 - sm((xi - (l.hero ? .9 : .72)) / (l.hero ? .1 : .28))) * cl01((dv - .08) / .35);
-          sum += lit; l.uni.uFace.value = halo ? 0 : 1; l.halo.material.opacity = op * lit * (halo ? .75 : .13) * (1 - df * .6);
+          sum += lit; l.uni.uFace.value = halo ? 0 : 1; l.halo.material.opacity = op * lit * (halo ? .75 : .08) * (1 - df * .6);
           l.uni.uLit.value = lit; l.uni.uK1.value = k1; l.uni.uK2.value = Math.max(k2, hw2 * .42);
-          l.uni.uOp.value = op * (1 - sm((df - .3) / .55)); l.uni2.uOp.value = op * sm(df / .75) * .9; l.card.scale.setScalar(1 + df * .45);
+          l.uni.uOp.value = op * (1 - sm((df - .3) / .55)); l.uni2.uOp.value = op * sm(df / .75) * .45; l.card.scale.setScalar(1 + df * .45);
           l.grp.visible = op > .003 && state.kind === 'intro';
         }
         out.lit = sum / LT.length; out.cut = x > 0 && x < .02 ? .6 : 1; return out;
