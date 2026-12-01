@@ -40,7 +40,7 @@ function start() {
   const ctex = new THREE.DataTexture(cdat, CM, 1, THREE.RGBAFormat, THREE.FloatType);
   ctex.minFilter = ctex.magFilter = THREE.NearestFilter; ctex.needsUpdate = true;
   const UE = .032;                                         // where on the line the eye is
-  const U = { uDepth: { value: 0 }, uF: { value: 1.03 }, uColor: { value: new THREE.Color('#EF3038') }, uGain: { value: 0 }, uT: { value: 0 }, uPx: { value: 1 },
+  const U = { uPulse: { value: -1 }, uPulseA: { value: 0 }, uFlkW: { value: -1 }, uFlkA: { value: 0 }, uDepth: { value: 0 }, uF: { value: 1.03 }, uColor: { value: new THREE.Color('#EF3038') }, uGain: { value: 0 }, uT: { value: 0 }, uPx: { value: 1 },
     uIris: { value: 0 }, uEyeZ: { value: 0 }, uCurve: { value: ctex }, uSpark: { value: 1 } };
   const tubeMat = new THREE.ShaderMaterial({
     uniforms: U,
@@ -48,12 +48,15 @@ function start() {
       void main(){ vec3 p=position; vU=uv.x; float r=length(p.xy);
         p.z-=uDepth*pow(max(0.,1.02-r),1.35);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.); }`,
-    fragmentShader: `uniform vec3 uColor; uniform float uGain,uF,uT; varying float vU;
-      void main(){ float w=abs(vU-${UE})/(1.-${UE}); if(w>uF) discard;
+    fragmentShader: `uniform vec3 uColor; uniform float uGain,uF,uT,uPulse,uPulseA,uFlkW,uFlkA; varying float vU;
+      void main(){ float w=abs(vU-${UE})/(1.-${UE}); if(w>uF||uGain<.004) discard;
         float d=uF-w, run=1.-smoothstep(1.,1.03,uF);
         float head=exp(-d*110.)*run, fresh=exp(-d*6.)*run;
         float flow=sin(w*150.-uT*1.4);
         vec3 c=mix(uColor,vec3(1.,.95,.9),.18+head*.7)*uGain*(1.+head*1.1+fresh*.22+flow*.035);
+        c*=mix(.42,1.,smoothstep(.15,2.1,1./gl_FragCoord.w));   // right in front of the lens the tube softens instead of burning the frame white
+        c*=1.+uPulseA*exp(-pow((w-uPulse)/.045,2.));                        // current running out along the line, now and then
+        c*=1.-uFlkA*smoothstep(.07,.0,abs(w-uFlkW));                     // a tired stretch of tube that stutters
         gl_FragColor=vec4(c,1.); }`
   });
   const spiral = new THREE.Mesh(new THREE.TubeGeometry(curve, 1500, SP.tube, 10, false), tubeMat);
@@ -143,8 +146,8 @@ function start() {
   // the run in and the run out of a shot, in vh of scroll: V the ring at the eye, R the comet's lap of the sign
   function runF(a, z, len) {
     const sc = Math.min(1, len / 110), V = 17 * sc, R = 27 * sc;
-    const f = (x) => x < V ? -.3 * (1 - x / V) : x < V + R ? 1.03 * Math.pow((x - V) / R, 1.35) : 1.03;
-    return Math.min(f(a), f(z));
+    const f = (x, V, R) => x < V ? -.3 * (1 - x / V) : x < V + R ? 1.03 * Math.pow((x - V) / R, 1.35) : 1.03;
+    return Math.min(f(a, V * .4, R * .85), f(z, V, R));   // on the way in the new sign starts writing almost at once: no long dark between two signs
   }
 
   // ---- the wordmark as real objects. Each letter is a thin solid, adrift in the dark with its light off:
@@ -156,7 +159,7 @@ function start() {
     const LT = [], PEACH = new THREE.Color('#FFDCAA');
     const lv = `varying vec3 vN; varying vec3 vW; varying float vCap; varying vec2 vUv;
       void main(){ vUv=uv; vCap=abs(normal.z); vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
-    const lcommon = `uniform vec3 uPeach,uColor,uL1,uCam; uniform float uLit,uOp,uK1,uK2,uFace; varying vec3 vN; varying vec3 vW; varying float vCap;
+    const lcommon = `uniform vec3 uPeach,uColor,uL1,uCam; uniform float uLit,uOp,uK1,uK2,uFace,uMode; varying vec3 vN; varying vec3 vW; varying float vCap;
       vec3 shade(vec3 n,float cap){ vec3 v=normalize(uCam-vW); if(!(dot(n,n)>.5)) n=v; if(dot(n,v)<0.) n=-n;
         vec3 l1=uL1-vW; float d1=max(length(l1),1e-3); l1/=d1; float a1=uK1/(1.+d1*d1*1.6);
         vec3 l2=normalize(vec3(0.,0.,.25)-vW+vec3(0.,0.,.6));
@@ -166,6 +169,14 @@ function start() {
         float fr=pow(clamp(1.-dot(n,v),0.,1.),2.2);
         vec3 alb=mix(vec3(.045,.02,.085),vec3(.105,.048,.215),cap)*(.55+.45*max(dot(n,v),0.));              // blue velvet body: the face is a surface, lit or not
         vec3 c=alb*(1.-uLit*.8)+uColor*(df*mix(.6,1.,cap)+rim*(1.-cap*.6))+vec3(1.,.9,.85)*sp*(1.+(1.-uFace)*1.5)+vec3(.2,.09,.55)*fr*.2*(1.-uLit*.7);
+        float nv=max(dot(n,v),0.);
+        if(uMode>2.5){ vec3 neon=mix(uPeach*.7,vec3(1.,.96,.9),pow(nv,2.2));                       // a bent tube of gas
+          vec3 off=vec3(.035,.02,.055)+vec3(.4,.34,.5)*pow(1.-nv,3.)*.6+uColor*(df*.5+rim)+vec3(1.,.9,.85)*sp;
+          return mix(off,neon*1.1,uLit); }
+        if(uMode>1.5){ vec3 g=vec3(.07,.045,.11)+vec3(.55,.48,.7)*pow(1.-nv,2.2)*.42+uColor*(df+rim)*.9+vec3(1.,.9,.85)*sp;   // frosted glass, lit from inside
+          return g*(1.-uLit*.5)+uPeach*uLit*(.3+.55*pow(1.-nv,1.3)); }
+        if(uMode>.5){ float band=smoothstep(.55,1.,sin(reflect(-v,n).y*5.+vW.x*3.+vW.y*2.));                              // dark metal, lit from behind
+          return vec3(.02,.014,.03)+uColor*(df*.7+rim*1.3+band*.22*(.3+uK2))+vec3(.2,.09,.55)*fr*.25+vec3(1.,.9,.85)*sp*2.5+uPeach*uLit*(1.-cap)*.9; }
         return c+uPeach*uLit*(mix(.12,.52,cap)*uFace+(1.-uFace)*(1.-cap)*.95); }`;
     data.paths.forEach((path, i) => {
       const shapes = SVGLoader.createShapes(path); if (!shapes.length) return;
@@ -174,9 +185,12 @@ function start() {
       const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0, h = y1 - y0, big = h * K > .2, dU = h * (big ? .1 : .16);
       const geo = new THREE.ExtrudeGeometry(shapes, { depth: dU, bevelEnabled: true, bevelThickness: dU * .16, bevelSize: Math.min(.28, dU * .05), bevelOffset: -Math.min(.28, dU * .05), bevelSegments: 2, curveSegments: 14 });
       geo.translate(-cx, -cy, -dU / 2); geo.scale(K, -K, K);
-      const uni = { uPeach: { value: PEACH }, uColor: U.uColor, uL1: { value: hw }, uCam: { value: camera.position }, uLit: { value: 0 }, uOp: { value: 0 }, uK1: { value: 0 }, uK2: { value: 0 }, uFace: { value: 1 } };
+      const uni = { uPeach: { value: PEACH }, uColor: U.uColor, uL1: { value: hw }, uCam: { value: camera.position }, uLit: { value: 0 }, uOp: { value: 0 }, uK1: { value: 0 }, uK2: { value: 0 }, uFace: { value: 1 }, uMode: { value: 0 } };
       const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: uni, side: THREE.DoubleSide, transparent: true, depthTest: true, depthWrite: true,
-        vertexShader: lv, fragmentShader: lcommon + `void main(){ gl_FragColor=vec4(shade(normalize(vN),vCap),uOp); }` }));
+        vertexShader: lv, fragmentShader: lcommon + `void main(){ gl_FragColor=vec4(shade(normalize(vN),vCap),uOp*(uMode>1.5&&uMode<2.5?.74:1.)); }` }));
+      const sw = h * .042, tgeo = new THREE.ExtrudeGeometry(shapes, { depth: sw * .3, bevelEnabled: true, bevelThickness: sw, bevelSize: sw, bevelOffset: -sw, bevelSegments: 5, curveSegments: 14 });
+      tgeo.translate(-cx, -cy, -sw * .15); tgeo.scale(K, -K, K);
+      const tube = new THREE.Mesh(tgeo, mesh.material); tube.renderOrder = 7; tube.visible = false; tube.onBeforeRender = (rd) => rd.clearDepth();
       mesh.onBeforeRender = (rd) => rd.clearDepth();        // each letter hides its own far side (and nothing else): without this the walls draw over the face
       // the same letter out of focus: a soft card that tumbles with it and takes over as it leaves the focal plane
       const CS = 160, span = Math.max(w, h) * 2.1, sc = CS / span, cv = document.createElement('canvas'); cv.width = cv.height = CS;
@@ -188,12 +202,20 @@ function start() {
       // the light a lit letter throws behind itself
       const halo = new THREE.Mesh(new THREE.PlaneGeometry(span * K * 1.12, span * K * 1.12), new THREE.MeshBasicMaterial({ map: ctexL, color: PEACH, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
       halo.position.z = -.006; halo.renderOrder = 6;
+      // a dark plate the letter carries just behind itself: where the neon passes behind a letter, the letter blocks it
+      const pc = document.createElement('canvas'); pc.width = pc.height = CS; const g2 = pc.getContext('2d');
+      g2.shadowColor = '#fff'; g2.shadowBlur = CS * .028; g2.shadowOffsetX = 4000; g2.fillStyle = g2.strokeStyle = '#fff'; g2.lineJoin = 'round'; g2.lineWidth = h * .24;
+      g2.translate(CS / 2 - 4000, CS / 2); g2.scale(sc, sc); g2.translate(-cx, -cy); g2.beginPath();
+      shapes.forEach((s) => [s, ...s.holes].forEach((c) => { const pts = c.getPoints(14); pts.forEach((p, n) => (n ? g2.lineTo(p.x, p.y) : g2.moveTo(p.x, p.y))); g2.closePath(); }));
+      g2.fill('evenodd'); g2.stroke();
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(span * K, span * K), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(pc), color: '#050208', transparent: true, opacity: 0, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+      plate.position.z = -.012; plate.renderOrder = 5;
       const card = new THREE.Mesh(new THREE.PlaneGeometry(span * K, span * K), new THREE.ShaderMaterial({ uniforms: uni2, side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false,
         vertexShader: lv, fragmentShader: lcommon + `uniform sampler2D uMap; varying vec2 vUv; void main(){ float a=texture2D(uMap,vUv).a; gl_FragColor=vec4(shade(normalize(vN),1.),a*uOp); }` }));
-      const grp = new THREE.Group(); grp.add(halo); grp.add(mesh); grp.add(card); grp.renderOrder = 7; mesh.renderOrder = 7; card.renderOrder = 7; scene.add(grp);
+      const grp = new THREE.Group(); grp.add(plate); grp.add(halo); grp.add(mesh); grp.add(tube); grp.add(card); grp.renderOrder = 7; mesh.renderOrder = 7; card.renderOrder = 7; scene.add(grp);
       const r = (k) => { const v = Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
-      const home = new THREE.Vector3((cx - ex) * K, -(cy - ey) * K, 0), side = home.x < 0 ? -1 : 1, fore = r(7) > .72;
-      LT.push({ grp, uni, uni2, card, halo, home, hero: i === 2, dl: big ? i * .11 : .5 + (i - 4) * .05, xd: i === 2 ? 0 : .04 + r(8) * .26,
+      const home = new THREE.Vector3((cx - ex) * K, -(cy - ey) * K, .08), side = home.x < 0 ? -1 : 1, fore = r(7) > .72;
+      LT.push({ grp, uni, uni2, card, halo, plate, mesh, tube, home, hero: i === 2, dl: big ? i * .11 : .5 + (i - 4) * .05, xd: i === 2 ? 0 : .04 + r(8) * .26,
         from: new THREE.Vector3(side * (1.5 + r(1) * 2.3), (r(2) - .5) * 2.6, fore ? .5 + r(3) * .7 : -.5 - r(3) * 2.6),
         ax: new THREE.Vector3(r(4) - .5, r(5) - .5, (r(6) - .5) * .6).normalize(), ang: (2.2 + r(9) * 3.4) * (r(10) > .5 ? 1 : -1),
         vel: new THREE.Vector3((home.x * 1.4 + (r(11) - .5) * 1.6), (r(12) - .45) * 1.9, (r(13) > .45 ? 1 : -1) * (.7 + r(14) * 1.9)).multiplyScalar(big ? .8 : 1),
@@ -224,7 +246,9 @@ function start() {
           const dv = -tmp.copy(pos).applyMatrix4(camera.matrixWorldInverse).z; let df = dv < .08 ? 1 : cl01((Math.abs(dv - fz) / fz - .1) / .5);
           const hw2 = l.hero ? sm((xi - .3) / .25) : 0; if (hw2 > 0) df = df + (.22 - df) * hw2;
           const op = (dv < .08 ? 0 : 1) * cl01(a * 6) * (1 - sm((xi - (l.hero ? .9 : .72)) / (l.hero ? .1 : .28))) * cl01((dv - .08) / .35);
-          sum += lit; l.uni.uFace.value = halo ? 0 : 1; l.halo.material.opacity = op * lit * (halo ? .75 : .08) * (1 - df * .6);
+          const md = state.mat === 'tube' ? 3 : state.mat === 'glass' ? 2 : halo ? 1 : 0; l.uni.uMode.value = md; l.mesh.visible = md !== 3; l.tube.visible = md === 3;
+          sum += lit; l.uni.uFace.value = halo ? 0 : 1;
+          l.plate.material.opacity = op * (1 - k) * (1 - sm(xi / .22)) * (1 - df) * .96; l.halo.material.opacity = op * lit * (halo ? .8 : state.mat === 'tube' ? .22 : state.mat === 'glass' ? .2 : .08) * (1 - df * .6);
           l.uni.uLit.value = lit; l.uni.uK1.value = k1; l.uni.uK2.value = Math.max(k2, hw2 * .42);
           l.uni.uOp.value = op * (1 - sm((df - .3) / .55)); l.uni2.uOp.value = op * sm(df / .75) * .45; l.card.scale.setScalar(1 + df * .45);
           l.grp.visible = op > .003 && state.kind === 'intro';
@@ -247,10 +271,10 @@ function start() {
   // ---- the smoke: panic, standing. A volume marched per pixel, lit from behind.
   const smokeMat = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { uT: { value: 0 }, uAspect: { value: 1 }, uBlink: { value: 1 }, uSmile: { value: 0 }, uM: { value: new THREE.Vector2() }, uCol: { value: new THREE.Color('#1ABBBC') } },
+    uniforms: { uN: { value: 44 }, uT: { value: 0 }, uAspect: { value: 1 }, uBlink: { value: 1 }, uSmile: { value: 0 }, uM: { value: new THREE.Vector2() }, uCol: { value: new THREE.Color('#1ABBBC') }, uIn: { value: 1 } },
     vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`,
     fragmentShader: `precision highp float;
-uniform float uT,uAspect,uBlink,uSmile; uniform vec2 uM; uniform vec3 uCol; varying vec2 vUv;
+uniform float uT,uAspect,uBlink,uSmile,uN,uIn; uniform vec2 uM; uniform vec3 uCol; varying vec2 vUv;
 float hash(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float noise(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
@@ -300,10 +324,10 @@ void main(){
  float ta=max(max(tn.x,tn.y),tn.z), tb=min(min(tf.x,tf.y),tf.z);
  vec3 acc=vec3(0.); float T=1.;
  if(tb>ta){
-  float st=(tb-ta)/44., t=ta+st*hash(vec3(gl_FragCoord.xy,fract(uT)*91.));
+  float st=(tb-ta)/uN, t=ta+st*hash(vec3(gl_FragCoord.xy,fract(uT)*91.));
   vec3 L=normalize(vec3(-.35,.55,-.75));
   float fl=.78+.22*noise(vec3(uT*2.3,1.7,4.1))+.1*sin(uT*17.)*noise(vec3(uT*.9,8.,2.));
-  for(int i=0;i<44;i++){
+  for(int i=0;i<44;i++){ if(float(i)>=uN)break;
    vec3 p=ro+rd*t; float d=dens(p); vec4 fa=face(p);
    if(d>.01){
     gCarve=0.; float lit=exp(-dens(p+L*.22)*3.2); gCarve=1.;
@@ -317,14 +341,14 @@ void main(){
    if(T<.02)break; t+=st;
   }
  }
- gl_FragColor=vec4(bg*T+acc,1.);
+ gl_FragColor=vec4((bg*T+acc)*uIn,1.);
 }`
   });
   const smoke = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), smokeMat);
   smoke.frustumCulled = false; smoke.visible = false; scene.add(smoke);
 
   // ---- post
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: Math.min(innerWidth, innerHeight) < 700 ? 0 : 4 }));
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .7, .35, .12);
   composer.addPass(bloom); composer.addPass(new OutputPass());
@@ -334,7 +358,7 @@ void main(){
     W = host.clientWidth || innerWidth; H = host.clientHeight || innerHeight;
     const pr = Math.min(devicePixelRatio || 1, 1.75);
     renderer.setPixelRatio(pr); renderer.setSize(W, H); composer.setPixelRatio(pr); composer.setSize(W, H);
-    camera.aspect = W / H; camera.updateProjectionMatrix();
+    camera.aspect = W / H; camera.updateProjectionMatrix(); state.resized = true;
     const frac = .6 * Math.min(W, H) / H;                  // logo radius as a share of half the height
     D = 1 / (Math.tan(THREE.MathUtils.degToRad(20)) * frac);
     document.documentElement.style.setProperty('--u', (.2 * .3 * Math.min(W, H)).toFixed(2) + 'px');
@@ -342,18 +366,58 @@ void main(){
   addEventListener('resize', size); size();
 
   const mouse = { x: 0, y: 0 }, m = { x: 0, y: 0 };
-  addEventListener('pointermove', (e) => { mouse.x = e.clientX / innerWidth * 2 - 1; mouse.y = e.clientY / innerHeight * 2 - 1; });
+  let lastIn = 0, tilt = false;
+  addEventListener('pointermove', (e) => { if (e.pointerType === 'touch' && tilt) return; mouse.x = e.clientX / innerWidth * 2 - 1; mouse.y = e.clientY / innerHeight * 2 - 1; lastIn = performance.now(); });
+  // on a phone the sign answers to the hand: tilt is the mouse
+  let base = null;
+  const onTilt = (e) => {
+    if (e.gamma == null || e.beta == null) return;
+    const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    let x = e.gamma, y = e.beta;
+    if (ang === 90) { x = e.beta; y = -e.gamma; } else if (ang === -90 || ang === 270) { x = -e.beta; y = e.gamma; }
+    if (!base) base = { x, y };
+    base.x += (x - base.x) * .004; base.y += (y - base.y) * .004;          // slowly re-centre on however the phone is held
+    const nx = Math.max(-1, Math.min(1, (x - base.x) / 16)), ny = Math.max(-1, Math.min(1, (y - base.y) / 16));
+    if (Math.abs(nx - mouse.x) + Math.abs(ny - mouse.y) > .02) lastIn = performance.now();
+    mouse.x = nx; mouse.y = ny; tilt = true;
+  };
+  if (!still && window.DeviceOrientationEvent) {
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') {        // iOS asks once, on the first touch
+      const ask = () => { DeviceOrientationEvent.requestPermission().then((s) => { if (s === 'granted') addEventListener('deviceorientation', onTilt); }).catch(() => {}); removeEventListener('touchend', ask); };
+      addEventListener('touchend', ask);
+    } else addEventListener('deviceorientation', onTilt);
+  }
+  let nextPulse = 3.2, nextFlk = 9, flkW = .5;
   const ease = (t) => t * t * (3 - 2 * t), clamp = (t) => Math.min(1, Math.max(0, t));
-  const col = new THREE.Color(), t0 = performance.now();
+  const col = new THREE.Color(); let t0 = performance.now(), warm = 0, lastNow = 0, said = false, tStart = 0, held = 0;
   let lastKind = '', vsm = 0;
+  const coarse = Math.min(innerWidth, innerHeight) < 700 || (matchMedia && matchMedia('(pointer:coarse)').matches);
+  const qForce = /[?&]q=([012])/.exec(location.search);
+  let tier = qForce ? +qForce[1] : coarse ? 1 : 2, qAvg = 16, qN = 0;
+  if ((navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2)) tier = Math.min(tier, 0);
+  let dbg = null;
+  if (/[?&]fps/.test(location.search)) { dbg = document.createElement('div'); dbg.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;font:11px/1.4 monospace;color:#9f9;background:rgba(0,0,0,.7);padding:4px 7px;pointer-events:none'; document.body.appendChild(dbg); }
 
   function tick(now) { requestAnimationFrame(tick); if (!state.manual) frame(now); }
   window.MSdraw = () => frame(performance.now());
   function frame(now) {
     const k = state.kind;
     if (k === 'off' || document.hidden) { lastKind = k; return; }
+    // the opening runs on a clock that cannot lose its first beat: it starts only after the first frames are really on screen
+    // (shaders compiled, letters built), and a hitch in the first seconds stops the clock instead of skipping the animation
+    if (state.t == null) { if (warm < 3) { warm++; t0 = now; tStart = now; } else if (now - tStart < 1600 && held < 1200 && now - lastNow > 100) { const h = Math.min(now - lastNow - 33, 1200 - held); t0 += h; held += h; } lastNow = now; }   // only start-up hitches are absorbed; a device that is simply slow keeps real time
     const t = state.t != null ? state.t : (now - t0) / 1000, p = still ? Math.min(state.p, .0) : state.p;
-    m.x += (mouse.x - m.x) * .05; m.y += (mouse.y - m.y) * .05;
+    if ((state.v || 0) > .01) lastIn = now;
+    // nobody is touching it: the camera breathes a little on its own, the current runs, a tube stutters
+    const idle = still ? 0 : clamp(((now - lastIn) / 1000 - 1.8) / 2.5) * (tilt ? .45 : 1);
+    m.x += (mouse.x + (Math.sin(t * .13) * .42 + Math.sin(t * .31 + 2) * .12) * idle - m.x) * .05;
+    m.y += (mouse.y + (Math.sin(t * .17 + 1) * .3 + Math.sin(t * .27) * .08) * idle - m.y) * .05;
+    if (!still) {
+      if (t > nextPulse + 2.4) nextPulse = t + 5.5 + Math.random() * 3;
+      const pa = (t - nextPulse) / 2.2; U.uPulse.value = Math.pow(clamp(pa), .8) * 1.08; U.uPulseA.value = pa > 0 && pa < 1.1 ? .5 * Math.sin(Math.min(1, pa) * Math.PI) + .12 : 0;
+      if (t > nextFlk + .5) { nextFlk = t + 8 + Math.random() * 7; flkW = .25 + Math.random() * .7; }
+      const fx = t - nextFlk; U.uFlkW.value = flkW; U.uFlkA.value = fx < 0 ? 0 : fx < .06 ? .7 : fx < .11 ? .1 : fx < .2 ? .85 : fx < .27 ? .3 : fx < .5 ? .6 * (1 - (fx - .27) / .23) : 0;
+    }
     col.set(state.color);
     { const tvv = clamp(state.v || 0); vsm += (tvv - vsm) * (tvv > vsm ? .3 : .05); } const vel = vsm;
     const isSmoke = k === 'smoke';
@@ -366,12 +430,13 @@ void main(){
     if (k === 'intro') {
       // a spark, the line writes itself out of the eye, the gas catches; then the flat sign opens into a well and you go down it
       const tt = still ? 9 : t;
+      if (!said && tt > 3) { said = true; document.body.classList.add('said'); }
       const draw = tt < .4 ? -.3 * (1 - tt / .4) : 1.03 * Math.pow(clamp((tt - .4) / 1.9), 1.35);
       const F = state.F != null ? state.F : still ? 1.03 : Math.min(draw, runF(999, (1 - p) * len, len));
       const on = tt < 2.3 ? .5 : tt < 2.38 ? .16 : tt < 2.5 ? .95 : tt < 2.56 ? .3 : tt < 2.7 ? 1.05 : 1;
       const gone = 1 - clamp(F / 1.03);
       bloom.radius = .35;
-      U.uGain.value = on * (.6 + Math.sin(t * 2.1) * .035) * (1 - clamp((p - .4) / .4) * .7) * (1 + vel * .8);
+      U.uGain.value = on * (.6 + Math.sin(t * 2.1) * .035) * (1 - clamp((p - .4) / .4) * .34) * (1 + vel * .8);   // the sign keeps burning all the way down the well
       U.uColor.value.copy(col); U.uSpark.value = (state.spark != null ? state.spark : 1) * (1 - .5 * clamp(p * 2.5));
       const depth = ease(clamp(p / .55)) * 7;
       U.uDepth.value = depth;
@@ -385,7 +450,7 @@ void main(){
       if (cz > .5) { camera.rotation.y = Math.atan2(ox, cz); camera.rotation.x = -Math.atan2(oy, cz); }
       light(F, depth, col, 1);
       const wl = letters(state.wa != null ? state.wa : still ? 1 : clamp((tt - .9) / 3.2), state.wx != null ? state.wx : clamp(p / .5), t, headMat.opacity, U.uGain.value * clamp(F));
-      if (wl) { U.uGain.value *= wl.cut; hazeMat.opacity = hazeMat.opacity * wl.cut + wl.lit * .05; }
+      if (wl) { U.uGain.value *= wl.cut * (1 - .2 * wl.lit); hazeMat.opacity = hazeMat.opacity * wl.cut + wl.lit * .05; }
       dustMat.opacity = clamp(p * 3) * .28 + (tt < 2.3 ? clamp(tt) * .16 : .16 * (1 - p)); bloom.strength = .38 + p * .22 + vel * .4 + (tt < 2.3 ? .12 : 0) + gone * p * .25 + flash * .45;
     } else if (k === 'card' || k === 'soft') {
       const a = p * len, z = state.last ? 999 : (1 - p) * len, sc = Math.min(1, len / 110);
@@ -394,7 +459,8 @@ void main(){
       const arrive = still ? 1 : ease(clamp((a - 10 * sc) / (48 * sc)));
       U.uColor.value.copy(col); U.uSpark.value = k === 'card' ? .55 : .45;
       const lum = col.r * .2126 + col.g * .7152 + col.b * .0722, even = Math.min(1, Math.max(.45, .5 / (lum + .3)));   // pale signs are turned down so the words stay readable
-      U.uGain.value = ((k === 'card' ? .34 : .13) * (1 + (1 - arrive) * .9) + dive * .22 + vel * (k === 'card' ? .75 : .4)) * even;
+      // the sign is an event, not wallpaper: it is written, then it goes dark behind the words, and it returns only to leave
+      U.uGain.value = ((k === 'card' ? .23 : .095) * (1 + (1 - arrive) * 1.5) + dive * .22 + vel * (k === 'card' ? .8 : .42)) * even;   // as on the main site: the sign stays lit behind the words and flares with the scroll
       const depth = (2.2 + p * 2.5) * (.25 + .75 * arrive) + dive * 4;
       U.uDepth.value = depth;
       const still0 = 1 - clamp(gone * 3);
@@ -409,9 +475,23 @@ void main(){
       u.uT.value = still ? 3 : t; u.uAspect.value = W / H; u.uM.value.set(m.x, m.y); u.uCol.value.copy(col);
       u.uBlink.value = (Math.sin(t * .45) > .965 ? 0 : 1) * clamp(p * 4 + .35);
       const ph = (t + 6) % 11; if (ph > 5.8 && ph < 10.6) u.uBlink.value = clamp(p * 4 + .35); u.uSmile.value = still ? 1 : ease(clamp((ph - 6) / 1.1)) * (1 - ease(clamp((ph - 9.6) / 1)));
+      u.uIn.value = still ? 1 : ease(clamp(p / .1)) * ease(clamp((1 - p) / .1));   // the monster comes out of the dark and goes back into it: no hard cut on either side
       bloom.strength = .28;
     }
-    if (k !== lastKind) { const pr = Math.min(devicePixelRatio || 1, isSmoke ? 1 : 1.75); renderer.setPixelRatio(pr); composer.setPixelRatio(pr); composer.setSize(W, H); }
+    if (state.resized) { state.resized = false; lastKind = ''; }
+    // ---- quality follows the device: measure how long frames really take and step down until it runs smoothly (never back up, so it cannot flutter)
+    const dtm = now - (frame.last || now); frame.last = now;
+    if (k === lastKind && dtm > 0 && dtm < 250 && !state.manual) {
+      qAvg += (dtm - qAvg) * .06; qN++;
+      if (qN > 50 && qAvg > 24 && tier > 0) { tier--; qN = 0; qAvg = 16; lastKind = ''; }
+    } else if (k !== lastKind) { qN = 0; qAvg = 16; }
+    if (k !== lastKind) {
+      const pr = Math.min(devicePixelRatio || 1, isSmoke ? [.7, .85, 1][tier] : [1, 1.35, 1.75][tier]); renderer.setPixelRatio(pr); composer.setPixelRatio(pr); composer.setSize(W, H);
+      swGeo.setDrawRange(0, Math.floor(SN * [.3, .6, 1][tier])); bloom.enabled = tier > 0 || !isSmoke; smokeMat.uniforms.uN.value = [22, 32, 44][tier];
+      document.documentElement.dataset.q = tier;
+      if (dbg) dbg.dataset.t = tier;
+    }
+    if (dbg && qN % 20 === 0) dbg.textContent = 'quality ' + ['low', 'medium', 'high'][tier] + ' · ' + Math.round(1000 / Math.max(1, qAvg)) + ' fps · ' + renderer.domElement.width + '×' + renderer.domElement.height;
     if (k !== lastKind) { scene.background.copy(NIGHT); lastKind = k; }
     composer.render();
   }
