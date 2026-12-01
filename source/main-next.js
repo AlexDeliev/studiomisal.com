@@ -25,7 +25,8 @@ function start() {
   // until (or unless) the letters exist as objects, the flat wordmark simply comes up and goes
   let letters = (a, x) => { if (wordEl) wordEl.style.opacity = (sm(a * 1.4 - .4) * (1 - sm(x / .2))).toFixed(3); };
 
-  const NIGHT = new THREE.Color('#070405');
+  const NIGHT = new THREE.Color((getComputedStyle(document.documentElement).getPropertyValue('--night') || '#080714').trim());
+  const WARM_NIGHT = new THREE.Color('#0D0610'), HSL = { h: 0, s: 0, l: 0 };   // the page's night, one source
   const scene = new THREE.Scene();
   scene.background = NIGHT.clone();
   const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 80);
@@ -492,7 +493,8 @@ void main(){
       if (dbg) dbg.dataset.t = tier;
     }
     if (dbg && qN % 20 === 0) dbg.textContent = 'quality ' + ['low', 'medium', 'high'][tier] + ' · ' + Math.round(1000 / Math.max(1, qAvg)) + ' fps · ' + renderer.domElement.width + '×' + renderer.domElement.height;
-    if (k !== lastKind) { scene.background.copy(NIGHT); lastKind = k; }
+    // the night warms a few steps under the red spirals (intro, Addiction, the end), so the red glow stays red and does not turn pink on the ink
+    col.getHSL(HSL); scene.background.copy(NIGHT).lerp(WARM_NIGHT, clamp(1 - Math.min(HSL.h, 1 - HSL.h) / .06) * clamp(HSL.s * 1.2)); lastKind = k;
     composer.render();
   }
   requestAnimationFrame(tick);
