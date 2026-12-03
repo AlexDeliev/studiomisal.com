@@ -166,6 +166,8 @@ function start() {
     const vb = wsvg.viewBox.baseVal, ex = vb.x + vb.width / 2, ey = vb.y + vb.height / 2, K = 12.786 * .2 / 380;
     const data = new SVGLoader().parse(new XMLSerializer().serializeToString(wsvg).replace(/currentColor/g, '#ffffff'));
     const LT = [], PEACH = new THREE.Color('#FFDCAA');
+    // the plate behind each letter keeps its shape and density; its colour is the spiral's own, darkened, so the shadow sits inside the red haze instead of cutting a grey hole in it
+    const PLATE_F = .028;
     const lv = `varying vec3 vN; varying vec3 vW; varying float vCap; varying vec2 vUv;
       void main(){ vUv=uv; vCap=abs(normal.z); vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
     const lcommon = `uniform vec3 uPeach,uColor,uL1,uCam; uniform float uLit,uOp,uK1,uK2,uFace,uMode; varying vec3 vN; varying vec3 vW; varying float vCap;
@@ -257,7 +259,7 @@ function start() {
           const op = (dv < .08 ? 0 : 1) * cl01(a * 6) * (1 - sm((xi - (l.hero ? .9 : .72)) / (l.hero ? .1 : .28))) * cl01((dv - .08) / .35);
           const md = state.mat === 'tube' ? 3 : state.mat === 'glass' ? 2 : halo ? 1 : 0; l.uni.uMode.value = md; l.mesh.visible = md !== 3; l.tube.visible = md === 3;
           sum += lit; l.uni.uFace.value = halo ? 0 : 1;
-          l.plate.material.opacity = op * (1 - k) * (1 - sm(xi / .22)) * (1 - df) * .96; l.halo.material.opacity = op * lit * (halo ? .8 : state.mat === 'tube' ? .22 : state.mat === 'glass' ? .2 : .08) * (1 - df * .6);
+          l.plate.material.opacity = op * (1 - k) * (1 - sm(xi / .22)) * (1 - df) * .96; l.plate.material.color.copy(U.uColor.value).multiplyScalar(PLATE_F); l.halo.material.opacity = op * lit * (halo ? .8 : state.mat === 'tube' ? .22 : state.mat === 'glass' ? .2 : .08) * (1 - df * .6);
           l.uni.uLit.value = lit; l.uni.uK1.value = k1; l.uni.uK2.value = Math.max(k2, hw2 * .42);
           l.uni.uOp.value = op * (1 - sm((df - .3) / .55)); l.uni2.uOp.value = op * sm(df / .75) * .45; l.card.scale.setScalar(1 + df * .45);
           l.grp.visible = op > .003 && state.kind === 'intro';
