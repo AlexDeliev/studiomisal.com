@@ -166,6 +166,7 @@ function start() {
     const vb = wsvg.viewBox.baseVal, ex = vb.x + vb.width / 2, ey = vb.y + vb.height / 2, K = 12.786 * .2 / 380;
     const data = new SVGLoader().parse(new XMLSerializer().serializeToString(wsvg).replace(/currentColor/g, '#ffffff'));
     const LT = [], PEACH = new THREE.Color('#FFDCAA');
+    const SMALL = Math.min(innerWidth, innerHeight) < 700;   // on a phone-sized screen STUDIO is cut a touch heavier, so the small word holds (optical compensation)
     // the plate behind each letter keeps its shape and density; its colour is the spiral's own, darkened, so the shadow sits inside the red haze instead of cutting a grey hole in it
     const PLATE_F = .028;
     const lv = `varying vec3 vN; varying vec3 vW; varying float vCap; varying vec2 vUv;
@@ -194,7 +195,7 @@ function start() {
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       shapes.forEach((s) => s.getPoints(10).forEach((p) => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }));
       const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0, h = y1 - y0, big = h * K > .2, dU = h * (big ? .1 : .16);
-      const geo = new THREE.ExtrudeGeometry(shapes, { depth: dU, bevelEnabled: true, bevelThickness: dU * .16, bevelSize: Math.min(.28, dU * .05), bevelOffset: -Math.min(.28, dU * .05), bevelSegments: 2, curveSegments: 14 });
+      const geo = new THREE.ExtrudeGeometry(shapes, { depth: dU, bevelEnabled: true, bevelThickness: dU * .16, bevelSize: Math.min(.28, dU * .05), bevelOffset: -Math.min(.28, dU * .05) + (!big && SMALL ? h * .018 : 0), bevelSegments: 2, curveSegments: 14 });
       geo.translate(-cx, -cy, -dU / 2); geo.scale(K, -K, K);
       const uni = { uPeach: { value: PEACH }, uColor: U.uColor, uL1: { value: hw }, uCam: { value: camera.position }, uLit: { value: 0 }, uOp: { value: 0 }, uK1: { value: 0 }, uK2: { value: 0 }, uFace: { value: 1 }, uMode: { value: 0 } };
       const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: uni, side: THREE.DoubleSide, transparent: true, depthTest: true, depthWrite: true,
